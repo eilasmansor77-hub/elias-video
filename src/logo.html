@@ -5,6 +5,7 @@
 <style>
   @font-face { font-family: "Tajawal"; font-weight: 800; src: url("../fonts/Tajawal-ExtraBold.ttf"); }
   @font-face { font-family: "Tajawal"; font-weight: 400; src: url("../fonts/Tajawal-Regular.ttf"); }
+  @font-face { font-family: "Ruqaa"; font-weight: 700; src: url("../fonts/ArefRuqaa-Bold.ttf"); }
   @font-face { font-family: "Cairo"; font-weight: 200 1000; src: url("../fonts/Cairo-Variable.ttf"); }
   html, body { margin: 0; background: #000; }
   canvas { display: block; }
@@ -12,7 +13,7 @@
 </head>
 <body>
 <canvas id="c" width="1080" height="1920"></canvas>
-<div style="position:absolute;opacity:0;font-family:Tajawal;font-weight:800">رسفة<span style="font-weight:400">حكاية</span><span style="font-family:Cairo;font-weight:700">RASHFA</span></div>
+<div style="position:absolute;opacity:0;font-family:Tajawal;font-weight:800">رسفة<span style="font-weight:400">حكاية</span><span style="font-family:Ruqaa;font-weight:700">رسفة</span><span style="font-family:Cairo;font-weight:700">RASHFA</span></div>
 <script>
 /*
   RASHFA (رشفة) — logo system + 6s "After Effects style" logo reveal.
@@ -20,6 +21,8 @@
   Reveal: a coffee drop falls, hits, ripples + particle splash, light rays, the word rises out of a mask,
   a light sweep passes over the gold letters, the beans bounce into place, the sip-curve draws with a glowing head.
 */
+// wordmark typeface: calligraphic (Aref Ruqaa, OFL) by default; ?font=tajawal for the geometric v2
+const WF = location.search.includes('font=tajawal') ? '800 SIZEpx Tajawal' : '700 SIZEpx Ruqaa';
 const W = 1080, H = 1920, CX = W / 2, CY = H * .46;
 const cv = document.getElementById('c'); const ctx = cv.getContext('2d');
 const C = { ink: '#0e0805', espresso: '#1f120b', roast: '#3a2216', cream: '#f7efe3', sand: '#e9cfa3',
@@ -49,14 +52,14 @@ function bean(c, x, y, s, rot, fill, slit) {
   c.restore();
 }
 function metrics(c, size) {
-  c.font = `800 ${size}px Tajawal`; c.direction = 'rtl';
+  c.font = WF.replace('SIZE', size); c.direction = 'rtl';
   const full = c.measureText('رسفة').width, sfa = c.measureText('سفة').width, fa = c.measureText('فة').width;
   const sx = -full / 2 + (fa + sfa) / 2 - size * .1;
   const b = size * .1, by = -size * .44;
   return { full, sx, b, beans: [[sx, by - b * 2.1], [sx - b * 1.25, by], [sx + b * 1.25, by]] };
 }
 function word(c, size, fill) {
-  c.font = `800 ${size}px Tajawal`; c.direction = 'rtl'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.font = WF.replace('SIZE', size); c.direction = 'rtl'; c.textAlign = 'center'; c.textBaseline = 'middle';
   c.fillStyle = fill; c.fillText('رسفة', 0, 0);
 }
 function sipCurve(c, size, full, k, stroke, width = .05) {
@@ -274,7 +277,7 @@ window.renderStatic = (mode) => {
 };
 
 window.renderFrame = (frame, fps) => render(frame / fps, frame);
-window.ready = document.fonts.ready.then(() => Promise.all([document.fonts.load('800 100px Tajawal', 'رسفة'),
+window.ready = document.fonts.ready.then(() => Promise.all([document.fonts.load('800 100px Tajawal', 'رسفة'), document.fonts.load('700 100px Ruqaa', 'رسفة'),
   document.fonts.load('400 100px Tajawal', 'حكاية'), document.fonts.load('700 100px Cairo', 'RASHFA')]));
 if (location.search.includes('play')) window.ready.then(() => { const s = performance.now(); (function loop() { const t = ((performance.now() - s) / 1000) % 6; render(t, Math.floor(t * 30)); requestAnimationFrame(loop); })(); });
 </script>
