@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: "Tajawal"; font-weight: 800; src: url("../fonts/Tajawal-ExtraBold.ttf"); }
+  @font-face { font-family: "Tajawal"; font-weight: 400; src: url("../fonts/Tajawal-Regular.ttf"); }
+  @font-face { font-family: "Cairo"; font-weight: 200 1000; src: url("../fonts/Cairo-Variable.ttf"); }
+  html, body { margin: 0; background: #000; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<div style="position:absolute;opacity:0;font-family:Tajawal;font-weight:800">رسفة<span style="font-weight:400">حكاية</span><span style="font-family:Cairo;font-weight:700">RASHFA</span></div>
+<script>
+/*
+  RASHFA (رشفة) — logo system + 6s "After Effects style" logo reveal.
+  Concept: the three dots of «ش» are three coffee beans; a sip-curve (smile / cup rim) underlines the word.
+  Reveal: a coffee drop falls, hits, ripples + particle splash, light rays, the word rises out of a mask,
+  a light sweep passes over the gold letters, the beans bounce into place, the sip-curve draws with a glowing head.
+*/
+const W = 1080, H = 1920, CX = W / 2, CY = H * .46;
+const cv = document.getElementById('c'); const ctx = cv.getContext('2d');
+const C = { ink: '#0e0805', espresso: '#1f120b', roast: '#3a2216', cream: '#f7efe3', sand: '#e9cfa3',
+  gold1: '#f6dca4', gold2: '#d9a556', gold3: '#a8722f', ember: '#ff6a2b', emberDeep: '#c9430f' };
+
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, k) => a + (b - a) * k;
+const prog = (t, a, b) => clamp((t - a) / (b - a));
+const easeOut = k => 1 - Math.pow(1 - k, 3);
+const easeOutExpo = k => k >= 1 ? 1 : 1 - Math.pow(2, -10 * k);
+const easeIn = k => k * k * k;
+const easeInOut = k => k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+const easeBack = k => { const c1 = 2.2, c3 = c1 + 1; return 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2); };
+function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+
+// ---------- logo primitives (draw into any 2D context) ----------
+function goldGrad(c, y0, y1) {
+  const g = c.createLinearGradient(0, y0, 0, y1);
+  g.addColorStop(0, C.gold1); g.addColorStop(.45, C.gold2); g.addColorStop(.55, C.gold3); g.addColorStop(1, C.gold2); return g;
+}
+function emberGrad(c, y0, y1) { const g = c.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, '#ffa15e'); g.addColorStop(1, C.emberDeep); return g; }
+function bean(c, x, y, s, rot, fill, slit) {
+  c.save(); c.translate(x, y); c.rotate(rot); c.fillStyle = fill;
+  c.beginPath(); c.ellipse(0, 0, s * .66, s, 0, 0, 7); c.fill();
+  c.strokeStyle = slit; c.lineWidth = s * .2; c.lineCap = 'round';
+  c.beginPath(); c.moveTo(0, -s * .8); c.bezierCurveTo(s * .38, -s * .3, -s * .38, s * .3, 0, s * .8); c.stroke();
+  c.restore();
+}
+function metrics(c, size) {
+  c.font = `800 ${size}px Tajawal`; c.direction = 'rtl';
+  const full = c.measureText('رسفة').width, sfa = c.measureText('سفة').width, fa = c.measureText('فة').width;
+  const sx = -full / 2 + (fa + sfa) / 2 - size * .1;
+  const b = size * .1, by = -size * .44;
+  return { full, sx, b, beans: [[sx, by - b * 2.1], [sx - b * 1.25, by], [sx + b * 1.25, by]] };
+}
+function word(c, size, fill) {
+  c.font = `800 ${size}px Tajawal`; c.direction = 'rtl'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillStyle = fill; c.fillText('رسفة', 0, 0);
+}
+function sipCurve(c, size, full, k, stroke, width = .05) {
+  if (k <= 0) return null;
+  c.strokeStyle = stroke; c.lineWidth = size * width; c.lineCap = 'round';
+  const x0 = full * .38, x1 = -full * .38, yy = size * .5;
+  c.beginPath(); let head = null;
+  for (let s = 0; s <= k + 1e-6; s += .01) { const xx = lerp(x0, x1, s), yv = yy + Math.sin(s * Math.PI) * size * .17; s === 0 ? c.moveTo(xx, yv) : c.lineTo(xx, yv); head = [xx, yv]; }
+  c.stroke(); return head;
+}
+// app icon / emblem: beans over a cup-rim curve inside a ring
+function emblem(c, r, ringFill, beanFill, slit, k = 1) {
+  c.save();
+  c.fillStyle = ringFill; c.beginPath(); c.arc(0, 0, r, 0, 7); c.fill();
+  const b = r * .2;
+  [[0, -r * .33], [-b * 1.3, -r * .02], [b * 1.3, -r * .02]].forEach(([x, y]) => bean(c, x, y, b, -.5, beanFill, slit));
+  c.strokeStyle = beanFill; c.lineWidth = r * .1; c.lineCap = 'round';
+  c.beginPath(); c.moveTo(-r * .5, r * .3); c.quadraticCurveTo(0, r * .72, r * .5, r * .3); c.stroke();
+  c.restore();
+}
+
+// ---------- reveal pieces ----------
+const off = document.createElement('canvas'); off.width = W; off.height = H; const o = off.getContext('2d');
+const parts = (() => { const r = rng(11); return Array.from({ length: 160 }, () => {
+  const a = -Math.PI * (.05 + .9 * r()); const v = 500 + r() * 1500;
+  return { vx: Math.cos(a) * v * (r() < .5 ? 1 : -1) * .9, vy: Math.sin(a) * v, s: 2 + r() * 7, c: r() < .6 ? C.ember : C.gold1, life: .6 + r() * .9 };
+}); })();
+const motes = (() => { const r = rng(5); return Array.from({ length: 90 }, () => ({ x: r() * W, y: r() * H, s: .8 + r() * 3, v: 8 + r() * 30, p: r() * 6.3 })); })();
+const grain = document.createElement('canvas'); grain.width = grain.height = 512;
+(() => { const g = grain.getContext('2d'), d = g.createImageData(512, 512), r = rng(3);
+  for (let i = 0; i < d.data.length; i += 4) { const v = r() * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 18; } g.putImageData(d, 0, 0); })();
+
+const SIZE = 300, IMPACT = .85;
+
+function background(t) {
+  ctx.fillStyle = C.ink; ctx.fillRect(0, 0, W, H);
+  const glow = .25 + .55 * easeOut(prog(t, IMPACT, IMPACT + 1.2));
+  const g = ctx.createRadialGradient(CX, CY, 0, CX, CY, 1000);
+  g.addColorStop(0, `rgba(120,60,25,${glow})`); g.addColorStop(.5, `rgba(40,20,10,${glow * .6})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // volumetric rays
+  const ra = prog(t, IMPACT, IMPACT + .6) * (1 - .4 * prog(t, 4.5, 6));
+  if (ra > 0) {
+    ctx.save(); ctx.translate(CX, CY); ctx.rotate(t * .08); ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 18; i++) {
+      const a = i / 18 * Math.PI * 2, w = .05 + .04 * Math.sin(i * 7.3);
+      const rg = ctx.createRadialGradient(0, 0, 0, 0, 0, 1100); rg.addColorStop(0, `rgba(255,170,90,${.10 * ra})`); rg.addColorStop(1, 'rgba(255,170,90,0)');
+      ctx.fillStyle = rg; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 1100, a - w, a + w); ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  }
+  // floating gold motes
+  motes.forEach(m => {
+    const y = (m.y - t * m.v + H * 5) % H, x = m.x + Math.sin(t + m.p) * 14;
+    ctx.fillStyle = `rgba(246,220,164,${.35 * (.4 + .6 * Math.abs(Math.sin(t * 1.3 + m.p))) * prog(t, .3, 1.5)})`;
+    ctx.beginPath(); ctx.arc(x, y, m.s, 0, 7); ctx.fill();
+  });
+}
+
+function drop(t) {
+  const k = prog(t, 0, IMPACT); if (k >= 1) return;
+  const y = lerp(-120, CY, easeIn(k)), stretch = 1 + easeIn(k) * .8;
+  ctx.save(); ctx.translate(CX, y); ctx.scale(1 / Math.sqrt(stretch), stretch);
+  // motion trail
+  ctx.globalCompositeOperation = 'lighter';
+  const tg = ctx.createLinearGradient(0, -260, 0, 0); tg.addColorStop(0, 'rgba(255,106,43,0)'); tg.addColorStop(1, 'rgba(255,106,43,.45)');
+  ctx.fillStyle = tg; ctx.fillRect(-8, -260 * easeIn(k), 16, 260 * easeIn(k));
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = emberGrad(ctx, -40, 30); ctx.beginPath();
+  ctx.moveTo(0, -44); ctx.bezierCurveTo(16, -14, 26, 4, 26, 16); ctx.arc(0, 16, 26, 0, Math.PI); ctx.bezierCurveTo(-26, 4, -16, -14, 0, -44); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.beginPath(); ctx.ellipse(-9, 12, 5, 9, -.3, 0, 7); ctx.fill();
+  ctx.restore();
+}
+
+function impactFx(t) {
+  const lt = t - IMPACT; if (lt < 0) return;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  // flash
+  const f = Math.exp(-lt * 7);
+  const fg = ctx.createRadialGradient(CX, CY, 0, CX, CY, 700); fg.addColorStop(0, `rgba(255,230,190,${.9 * f})`); fg.addColorStop(1, 'rgba(255,200,140,0)');
+  ctx.fillStyle = fg; ctx.fillRect(0, 0, W, H);
+  // shockwave rings
+  for (let i = 0; i < 3; i++) {
+    const k = prog(lt, i * .12, i * .12 + 1.1); if (k <= 0 || k >= 1) continue;
+    ctx.strokeStyle = `rgba(255,${150 + i * 30},90,${(1 - k) * .8})`; ctx.lineWidth = 10 * (1 - k) + 1;
+    ctx.beginPath(); ctx.ellipse(CX, CY, easeOut(k) * 640, easeOut(k) * 640 * .92, 0, 0, 7); ctx.stroke();
+  }
+  // particle splash with streaks
+  parts.forEach(p => {
+    const k = lt / p.life; if (k >= 1) return;
+    const x = CX + p.vx * lt, y = CY + p.vy * lt + 900 * lt * lt;
+    const px = CX + p.vx * (lt - .03), py = CY + p.vy * (lt - .03) + 900 * (lt - .03) ** 2;
+    ctx.strokeStyle = p.c; ctx.globalAlpha = (1 - k) * .9; ctx.lineWidth = p.s * (1 - k * .6); ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(x, y); ctx.stroke();
+  });
+  ctx.restore();
+}
+
+function sparkle(x, y, s, a) {
+  if (a <= 0) return;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.translate(x, y); ctx.globalAlpha = a;
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, s); g.addColorStop(0, 'rgba(255,240,210,1)'); g.addColorStop(1, 'rgba(255,180,100,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, s, 0, 7); ctx.fill();
+  ctx.fillStyle = 'rgba(255,240,210,.9)';
+  for (let i = 0; i < 2; i++) { ctx.rotate(Math.PI / 2); ctx.beginPath(); ctx.ellipse(0, 0, s * 2.4, s * .12, 0, 0, 7); ctx.fill(); }
+  ctx.restore();
+}
+
+function logoLayer(t) {
+  o.clearRect(0, 0, W, H);
+  const m = metrics(o, SIZE);
+  const rk = easeOutExpo(prog(t, 1.15, 2.1));
+  o.save(); o.translate(CX, CY);
+  // masked rise of the word
+  o.save(); o.beginPath(); o.rect(-W / 2, -SIZE * .9, W, SIZE * 1.42); o.clip();
+  o.translate(0, (1 - rk) * SIZE * 1.2);
+  word(o, SIZE, goldGrad(o, -SIZE * .5, SIZE * .5));
+  o.restore();
+  // light sweep across the letters (source-atop keeps it inside the glyphs)
+  const sw = prog(t, 2.0, 2.9);
+  if (sw > 0 && sw < 1) {
+    o.save(); o.globalCompositeOperation = 'source-atop';
+    const sx = lerp(m.full * .7, -m.full * .7, easeInOut(sw));
+    const g = o.createLinearGradient(sx - 140, -200, sx + 140, 200);
+    g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.5, 'rgba(255,252,235,.95)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    o.fillStyle = g; o.fillRect(-W / 2, -H / 2, W, H); o.restore();
+  }
+  o.restore();
+  // composite word with glow
+  ctx.save(); ctx.shadowColor = 'rgba(255,170,80,.45)'; ctx.shadowBlur = 50 * prog(t, 1.4, 2.4); ctx.drawImage(off, 0, 0); ctx.restore();
+
+  ctx.save(); ctx.translate(CX, CY);
+  // beans bounce in
+  m.beans.forEach(([bx, by], i) => {
+    const t0 = 1.85 + i * .14, k = prog(t, t0, t0 + .45);
+    if (k <= 0) return;
+    const yy = by - (1 - easeOut(Math.min(1, k * 1.6))) * 260 + (k < 1 ? Math.sin(k * Math.PI * 3) * (1 - k) * 18 : 0);
+    ctx.save(); ctx.globalAlpha = clamp(k * 4);
+    bean(ctx, bx, yy, m.b * lerp(.6, 1, easeBack(k)), -.5 + (1 - k) * 2.5, emberGrad(ctx, yy - m.b, yy + m.b), C.ink); ctx.restore();
+    sparkle(bx, by, 30, Math.exp(-(t - t0 - .3) * 6) * (t > t0 + .3 ? 1 : 0));
+  });
+  // sip curve with glowing head
+  const ck = easeInOut(prog(t, 2.9, 3.6));
+  ctx.shadowColor = 'rgba(255,106,43,.8)'; ctx.shadowBlur = 25;
+  const head = sipCurve(ctx, SIZE, m.full, ck, emberGrad(ctx, SIZE * .4, SIZE * .7));
+  ctx.shadowBlur = 0;
+  if (head && ck < 1) sparkle(head[0], head[1], 26, 1);
+  ctx.restore();
+
+  // anamorphic flare riding the sweep
+  const sw2 = prog(t, 2.0, 2.9);
+  if (sw2 > 0 && sw2 < 1) {
+    const fx = CX + lerp(m.full * .7, -m.full * .7, easeInOut(sw2)), a = Math.sin(sw2 * Math.PI);
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    const fg = ctx.createRadialGradient(fx, CY - 40, 0, fx, CY - 40, 520); fg.addColorStop(0, `rgba(255,200,140,${.5 * a})`); fg.addColorStop(1, 'rgba(255,150,80,0)');
+    ctx.fillStyle = fg; ctx.beginPath(); ctx.ellipse(fx, CY - 40, 620, 14, 0, 0, 7); ctx.fill();
+    sparkle(fx, CY - 40, 40, a * .9); ctx.restore();
+  }
+
+  // tagline + english line
+  const tk = prog(t, 3.5, 4.1);
+  if (tk > 0) {
+    ctx.save(); ctx.globalAlpha = tk; ctx.filter = `blur(${(1 - tk) * 8}px)`;
+    ctx.font = '800 58px Tajawal'; ctx.direction = 'rtl'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = C.cream; ctx.fillText('في كل رشفة حكاية', CX, CY + SIZE * 1.05 + (1 - easeOut(tk)) * 30);
+    ctx.restore();
+  }
+  const ek = prog(t, 3.9, 4.7);
+  if (ek > 0) {
+    ctx.save(); ctx.globalAlpha = ek; ctx.font = '700 34px Cairo'; ctx.direction = 'ltr'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.letterSpacing = `${lerp(2, 16, easeOut(ek))}px`; ctx.fillStyle = C.gold2;
+    ctx.fillText('RASHFA  ·  SPECIALTY COFFEE', CX, CY + SIZE * 1.35); ctx.restore();
+  }
+}
+
+function render(t, frame) {
+  ctx.save();
+  background(t);
+  // camera: slow push-in + small impact shake
+  const sc = lerp(1.1, 1, easeOut(prog(t, 0, 6)));
+  const sh = Math.exp(-Math.max(0, t - IMPACT) * 8) * (t > IMPACT ? 14 : 0);
+  ctx.translate(CX + Math.sin(t * 90) * sh, CY + Math.cos(t * 70) * sh); ctx.scale(sc, sc); ctx.translate(-CX, -CY);
+  drop(t); logoLayer(t); impactFx(t);
+  ctx.restore();
+  // vignette + grain
+  const v = ctx.createRadialGradient(CX, H / 2, H * .25, CX, H / 2, H * .75); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.6)');
+  ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+  const r = rng(frame * 7 + 3); ctx.save(); ctx.globalCompositeOperation = 'overlay'; ctx.translate(-r() * 512, -r() * 512);
+  for (let x = 0; x < W + 512; x += 512) for (let y = 0; y < H + 512; y += 512) ctx.drawImage(grain, x, y); ctx.restore();
+  // fade in from black / out at end
+  const fade = Math.max(1 - prog(t, 0, .25), prog(t, 5.6, 6));
+  if (fade > 0) { ctx.fillStyle = `rgba(0,0,0,${fade})`; ctx.fillRect(0, 0, W, H); }
+}
+
+// ---------- static logo sheets ----------
+window.renderStatic = (mode) => {
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H);
+  const transparent = mode.includes('transparent'), dark = mode.includes('dark');
+  if (!transparent) { ctx.fillStyle = dark ? C.ink : C.cream; ctx.fillRect(0, 0, W, H);
+    if (dark) { const g = ctx.createRadialGradient(CX, CY, 0, CX, CY, 700); g.addColorStop(0, 'rgba(120,60,25,.55)'); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); } }
+  if (mode.startsWith('icon')) {
+    ctx.save(); ctx.translate(CX, CY);
+    emblem(ctx, 330, dark ? goldGrad(ctx, -330, 330) : C.espresso, dark ? C.ink : C.ember, dark ? C.gold2 : C.espresso);
+    ctx.restore(); return;
+  }
+  const m = metrics(ctx, SIZE);
+  ctx.save(); ctx.translate(CX, CY);
+  if (dark) { ctx.shadowColor = 'rgba(255,170,80,.35)'; ctx.shadowBlur = 40; }
+  word(ctx, SIZE, dark ? goldGrad(ctx, -SIZE * .5, SIZE * .5) : C.espresso); ctx.shadowBlur = 0;
+  m.beans.forEach(([bx, by]) => bean(ctx, bx, by, m.b, -.5, emberGrad(ctx, by - m.b, by + m.b), transparent ? (dark ? C.ink : C.cream) : (dark ? C.ink : C.cream)));
+  sipCurve(ctx, SIZE, m.full, 1, emberGrad(ctx, SIZE * .4, SIZE * .7));
+  ctx.restore();
+  ctx.font = '700 34px Cairo'; ctx.direction = 'ltr'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.letterSpacing = '14px';
+  ctx.fillStyle = dark ? C.gold2 : C.roast; ctx.fillText('RASHFA  ·  SPECIALTY COFFEE', CX, CY + SIZE * 1.12); ctx.letterSpacing = '0px';
+};
+
+window.renderFrame = (frame, fps) => render(frame / fps, frame);
+window.ready = document.fonts.ready.then(() => Promise.all([document.fonts.load('800 100px Tajawal', 'رسفة'),
+  document.fonts.load('400 100px Tajawal', 'حكاية'), document.fonts.load('700 100px Cairo', 'RASHFA')]));
+if (location.search.includes('play')) window.ready.then(() => { const s = performance.now(); (function loop() { const t = ((performance.now() - s) / 1000) % 6; render(t, Math.floor(t * 30)); requestAnimationFrame(loop); })(); });
+</script>
+</body>
+</html>

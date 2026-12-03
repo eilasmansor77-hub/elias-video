@@ -3,13 +3,13 @@
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
 const path = require('path');
-const FPS = 30, DURATION = 30;
+const FPS = 30, DURATION = +(process.env.DURATION || 30), PAGE = process.env.PAGE || 'index.html';
 const out = process.argv[2] || 'out/video_silent.mp4';
 const stillsArg = process.argv.indexOf('--stills');
 (async () => {
   const browser = await chromium.launch({ args: ['--allow-file-access-from-files'] });
   const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
-  await page.goto('file://' + path.resolve(__dirname, '../src/index.html'));
+  await page.goto('file://' + path.resolve(__dirname, '../src/' + PAGE));
   await page.evaluate(() => window.ready);
   if (stillsArg > 0) {
     for (const s of process.argv[stillsArg + 1].split(',')) {
