@@ -62,14 +62,29 @@ function word(c, size, fill) {
   c.font = WF.replace('SIZE', size); c.direction = 'rtl'; c.textAlign = 'center'; c.textBaseline = 'middle';
   c.fillStyle = fill; c.fillText('رسفة', 0, 0);
 }
-function sipCurve(c, size, full, k, stroke, width = .05) {
+// calligraphic swash (qalam-like tapered stroke) that rises to the left, Diwani-style
+function sipCurve(c, size, full, k, fill, width = .075) {
   if (k <= 0) return null;
-  c.strokeStyle = stroke; c.lineWidth = size * width; c.lineCap = 'round';
-  const x0 = full * .38, x1 = -full * .38, yy = size * .5;
-  c.beginPath(); let head = null;
-  for (let s = 0; s <= k + 1e-6; s += .01) { const xx = lerp(x0, x1, s), yv = yy + Math.sin(s * Math.PI) * size * .17; s === 0 ? c.moveTo(xx, yv) : c.lineTo(xx, yv); head = [xx, yv]; }
-  c.stroke(); return head;
+  const x0 = full * .62, x1 = -full * .62, yy = size * .52;
+  const pt = s => [lerp(x0, x1, s), yy + Math.sin(s * Math.PI) * size * .16 - Math.pow(s, 4) * size * .42];
+  const wd = s => size * width * Math.pow(Math.sin(Math.PI * clamp(s, .001, .999)), .55);
+  const top = [], bot = [];
+  for (let s = 0; s <= k + 1e-6; s += .01) { const [x, y] = pt(s); top.push([x, y - wd(s) / 2]); bot.push([x, y + wd(s) / 2]); }
+  c.fillStyle = fill; c.beginPath(); top.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y));
+  for (let i = bot.length - 1; i >= 0; i--) c.lineTo(bot[i][0], bot[i][1]); c.closePath(); c.fill();
+  return pt(Math.min(k, 1));
 }
+// Diwani-style ornamental diamonds that fill the gaps around the word
+const DIAMONDS = []; // ornaments removed: near the letters they read as extra dots (ر → ز)
+function diamonds(c, size, full, fill, k = 1) {
+  DIAMONDS.forEach(([fx, fy, r], i) => {
+    const kk = clamp(k * 4 - i * .9); if (kk <= 0) return;
+    const R = size * r * easeBack(kk);
+    c.save(); c.translate(fx * full, fy * size); c.rotate(.15); c.fillStyle = fill;
+    c.beginPath(); c.moveTo(0, -R); c.lineTo(R * .7, 0); c.lineTo(0, R); c.lineTo(-R * .7, 0); c.closePath(); c.fill(); c.restore();
+  });
+}
+const TILT = -.09;
 // app icon / emblem: beans over a cup-rim curve inside a ring
 function emblem(c, r, ringFill, beanFill, slit, k = 1) {
   c.save();
@@ -92,7 +107,7 @@ const grain = document.createElement('canvas'); grain.width = grain.height = 512
 (() => { const g = grain.getContext('2d'), d = g.createImageData(512, 512), r = rng(3);
   for (let i = 0; i < d.data.length; i += 4) { const v = r() * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 18; } g.putImageData(d, 0, 0); })();
 
-const SIZE = 300, IMPACT = .85;
+const SIZE = WF.includes('Ruqaa') ? 400 : 300, IMPACT = .85;
 
 function background(t) {
   ctx.fillStyle = C.ink; ctx.fillRect(0, 0, W, H);
@@ -172,7 +187,7 @@ function logoLayer(t) {
   o.clearRect(0, 0, W, H);
   const m = metrics(o, SIZE);
   const rk = easeOutExpo(prog(t, 1.15, 2.1));
-  o.save(); o.translate(CX, CY);
+  o.save(); o.translate(CX, CY); o.rotate(TILT);
   // masked rise of the word
   o.save(); o.beginPath(); o.rect(-W / 2, -SIZE * .9, W, SIZE * 1.42); o.clip();
   o.translate(0, (1 - rk) * SIZE * 1.2);
@@ -191,7 +206,8 @@ function logoLayer(t) {
   // composite word with glow
   ctx.save(); ctx.shadowColor = 'rgba(255,170,80,.45)'; ctx.shadowBlur = 50 * prog(t, 1.4, 2.4); ctx.drawImage(off, 0, 0); ctx.restore();
 
-  ctx.save(); ctx.translate(CX, CY);
+  ctx.save(); ctx.translate(CX, CY); ctx.rotate(TILT);
+  diamonds(ctx, SIZE, metrics(ctx, SIZE).full, goldGrad(ctx, -SIZE * .4, SIZE * .4), prog(t, 3.3, 3.9));
   // beans bounce in
   m.beans.forEach(([bx, by], i) => {
     const t0 = 1.85 + i * .14, k = prog(t, t0, t0 + .45);
@@ -266,7 +282,8 @@ window.renderStatic = (mode) => {
     ctx.restore(); return;
   }
   const m = metrics(ctx, SIZE);
-  ctx.save(); ctx.translate(CX, CY);
+  ctx.save(); ctx.translate(CX, CY); ctx.rotate(TILT);
+  diamonds(ctx, SIZE, m.full, dark ? goldGrad(ctx, -SIZE * .4, SIZE * .4) : C.gold3);
   if (dark) { ctx.shadowColor = 'rgba(255,170,80,.35)'; ctx.shadowBlur = 40; }
   word(ctx, SIZE, dark ? goldGrad(ctx, -SIZE * .5, SIZE * .5) : C.espresso); ctx.shadowBlur = 0;
   m.beans.forEach(([bx, by]) => bean(ctx, bx, by, m.b, -.5, emberGrad(ctx, by - m.b, by + m.b), transparent ? (dark ? C.ink : C.cream) : (dark ? C.ink : C.cream)));
