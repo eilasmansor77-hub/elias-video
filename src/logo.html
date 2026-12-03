@@ -51,16 +51,25 @@ function bean(c, x, y, s, rot, fill, slit) {
   c.beginPath(); c.moveTo(0, -s * .8); c.bezierCurveTo(s * .38, -s * .3, -s * .38, s * .3, 0, s * .8); c.stroke();
   c.restore();
 }
-function metrics(c, size) {
+// layout: «ر» is drawn separately and pulled closer to «سفة» so the word reads clearly as «رشفة»
+const RUQ = WF.includes('Ruqaa');
+function layout(c, size) {
   c.font = WF.replace('SIZE', size); c.direction = 'rtl';
-  const full = c.measureText('رسفة').width, sfa = c.measureText('سفة').width, fa = c.measureText('فة').width;
-  const sx = -full / 2 + (fa + sfa) / 2 - size * .1;
-  const b = size * .1, by = -size * .44;
-  return { full, sx, b, beans: [[sx, by - b * 2.1], [sx - b * 1.25, by], [sx + b * 1.25, by]] };
+  const rW = c.measureText('ر').width, sfa = c.measureText('سفة').width, fa = c.measureText('فة').width;
+  const gap = RUQ ? -size * .1 : 0, full = rW + sfa + gap;
+  return { rW, sfa, fa, full, left: -full / 2 };
+}
+function metrics(c, size) {
+  const L = layout(c, size);
+  const sx = L.left + (L.fa + L.sfa) / 2 - size * (RUQ ? .02 : .1);
+  const b = size * (RUQ ? .095 : .1), by = -size * (RUQ ? .3 : .44);
+  return { full: L.full, sx, b, beans: [[sx, by - b * 2.1], [sx - b * 1.25, by], [sx + b * 1.25, by]] };
 }
 function word(c, size, fill) {
-  c.font = WF.replace('SIZE', size); c.direction = 'rtl'; c.textAlign = 'center'; c.textBaseline = 'middle';
-  c.fillStyle = fill; c.fillText('رسفة', 0, 0);
+  const L = layout(c, size);
+  c.textBaseline = 'middle'; c.fillStyle = fill;
+  c.textAlign = 'left'; c.fillText('سفة', L.left, 0);
+  c.textAlign = 'right'; c.fillText('ر', -L.left, 0);
 }
 // calligraphic swash (qalam-like tapered stroke) that rises to the left, Diwani-style
 function sipCurve(c, size, full, k, fill, width = .075) {
